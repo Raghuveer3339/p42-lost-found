@@ -6,3 +6,6 @@ __pycache__/
 .env
 *.pem
 local_demo_results.json
+
+k6_debug.txt
+request_error.txt
