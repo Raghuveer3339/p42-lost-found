@@ -1,0 +1,543 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: P42 Event-Driven Lost-and-Found Matching System (serverless, event-driven, AWS SAM)
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+  SenderEmail:
+    Type: String
+    Default: ''
+    Description: SES verified sender address. Leave empty for dry-run mode (notifications are logged, no email sent).
+  FaultInjection:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Enables the controlled failure experiments ([[FAIL:n]] titles, X-Fail-Publish header). Set to false for production.
+  MatchThreshold:
+    Type: String
+    Default: '0.60'
+    Description: Minimum score for a match to be created and notified.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 10
+    MemorySize: 256
+    Environment:
+      Variables:
+        ITEMS_TABLE: !Ref ItemsTable
+        EVENTS_TABLE: !Ref EventsTable
+        MATCHES_TABLE: !Ref MatchesTable
+        EVENTS_QUEUE_URL: !Ref EventsQueue
+        EVENTS_DLQ_URL: !Ref EventsDlq
+        NOTIFICATION_QUEUE_URL: !Ref NotificationQueue
+        NOTIFICATION_DLQ_URL: !Ref NotificationDlq
+        FAULT_INJECTION: !Ref FaultInjection
+        SENDER_EMAIL: !Ref SenderEmail
+        MATCH_THRESHOLD: !Ref MatchThreshold
+        W_TEXT: '0.40'
+        W_LOC: '0.25'
+        W_DATE: '0.20'
+        W_ATTR: '0.15'
+        SWEEP_MIN_AGE_SECONDS: '60'
+        POWERTOOLS_SERVICE_NAME: p42-lost-found
+        POWERTOOLS_LOG_LEVEL: INFO
+        POWERTOOLS_METRICS_NAMESPACE: P42LostFound
+
+Resources:
+  # ======================= Authentication (Cognito) =======================
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub p42-users-${Stage}
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub p42-client-${Stage}
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  UserGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: user
+      Description: Regular users who report lost or found items
+      UserPoolId: !Ref UserPool
+
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: admin
+      Description: Administrators (metrics, failed events, replay)
+      UserPoolId: !Ref UserPool
+
+  # ======================= Data model (DynamoDB) =======================
+  ItemsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub p42-items-${Stage}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: itemId, AttributeType: S}
+        - {AttributeName: categoryType, AttributeType: S}
+        - {AttributeName: reporterId, AttributeType: S}
+        - {AttributeName: createdAt, AttributeType: S}
+      KeySchema:
+        - {AttributeName: itemId, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: category-type-index
+          KeySchema:
+            - {AttributeName: categoryType, KeyType: HASH}
+            - {AttributeName: createdAt, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+        - IndexName: reporter-index
+          KeySchema:
+            - {AttributeName: reporterId, KeyType: HASH}
+            - {AttributeName: createdAt, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+
+  EventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub p42-events-${Stage}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: eventId, AttributeType: S}
+        - {AttributeName: itemId, AttributeType: S}
+        - {AttributeName: status, AttributeType: S}
+        - {AttributeName: createdAt, AttributeType: S}
+      KeySchema:
+        - {AttributeName: eventId, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: item-index
+          KeySchema:
+            - {AttributeName: itemId, KeyType: HASH}
+            - {AttributeName: createdAt, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+        - IndexName: status-index
+          KeySchema:
+            - {AttributeName: status, KeyType: HASH}
+            - {AttributeName: createdAt, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+
+  MatchesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub p42-matches-${Stage}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: matchId, AttributeType: S}
+        - {AttributeName: lostItemId, AttributeType: S}
+        - {AttributeName: foundItemId, AttributeType: S}
+        - {AttributeName: createdAt, AttributeType: S}
+      KeySchema:
+        - {AttributeName: matchId, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: lost-index
+          KeySchema:
+            - {AttributeName: lostItemId, KeyType: HASH}
+            - {AttributeName: createdAt, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+        - IndexName: found-index
+          KeySchema:
+            - {AttributeName: foundItemId, KeyType: HASH}
+            - {AttributeName: createdAt, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+
+  # ======================= Queues (SQS) with dead-letter queues =======================
+  EventsDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub p42-events-dlq-${Stage}
+      MessageRetentionPeriod: 1209600
+
+  EventsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub p42-events-${Stage}
+      VisibilityTimeout: 60
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt EventsDlq.Arn
+        maxReceiveCount: 3
+
+  NotificationDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub p42-notifications-dlq-${Stage}
+      MessageRetentionPeriod: 1209600
+
+  NotificationQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub p42-notifications-${Stage}
+      VisibilityTimeout: 60
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt NotificationDlq.Arn
+        maxReceiveCount: 3
+
+  # ======================= API (HTTP API + JWT authorizer) =======================
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Auth:
+        DefaultAuthorizer: CognitoJwt
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+              audience:
+                - !Ref UserPoolClient
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+
+  MatcherLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+
+  NotifierLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+
+  SweeperLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+
+  # ======================= Functions =======================
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/api/
+      Handler: app.lambda_handler
+      Timeout: 15
+      Description: REST API (items, events, matches, admin)
+      LoggingConfig:
+        LogGroup: !Ref ApiLogGroup
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+              Resource:
+                - !GetAtt ItemsTable.Arn
+                - !Sub ${ItemsTable.Arn}/index/*
+                - !GetAtt EventsTable.Arn
+                - !Sub ${EventsTable.Arn}/index/*
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query]
+              Resource:
+                - !GetAtt MatchesTable.Arn
+                - !Sub ${MatchesTable.Arn}/index/*
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt EventsQueue.Arn
+            - Effect: Allow
+              Action: [sqs:ReceiveMessage, sqs:DeleteMessage]
+              Resource: !GetAtt EventsDlq.Arn
+            - Effect: Allow
+              Action: sqs:GetQueueAttributes
+              Resource:
+                - !GetAtt EventsQueue.Arn
+                - !GetAtt EventsDlq.Arn
+                - !GetAtt NotificationQueue.Arn
+                - !GetAtt NotificationDlq.Arn
+      Events:
+        Health:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /v1/health, Method: GET, Auth: {Authorizer: NONE}}
+        WhoAmI:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /v1/whoami, Method: GET}
+        ReportLost:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /v1/items/lost, Method: POST}
+        ReportFound:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /v1/items/found, Method: POST}
+        ListItems:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /v1/items, Method: GET}
+        GetItem:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: '/v1/items/{itemId}', Method: GET}
+        GetMatches:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: '/v1/items/{itemId}/matches', Method: GET}
+        GetEvents:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: '/v1/items/{itemId}/events', Method: GET}
+        PatchStatus:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: '/v1/items/{itemId}/status', Method: PATCH}
+        AdminMetrics:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /v1/admin/metrics, Method: GET}
+        AdminEvents:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /v1/admin/events, Method: GET}
+        AdminReplay:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /v1/admin/events/replay, Method: POST}
+        AdminSweep:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /v1/admin/events/sweep, Method: POST}
+
+  MatcherFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/api/
+      Handler: matcher.lambda_handler
+      Description: Consumes events, claims each exactly once, creates matches
+      LoggingConfig:
+        LogGroup: !Ref MatcherLogGroup
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem]
+              Resource:
+                - !GetAtt ItemsTable.Arn
+                - !Sub ${ItemsTable.Arn}/index/*
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt EventsTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+              Resource:
+                - !GetAtt MatchesTable.Arn
+                - !Sub ${MatchesTable.Arn}/index/*
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt NotificationQueue.Arn
+      Events:
+        EventsQueueTrigger:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt EventsQueue.Arn
+            BatchSize: 5
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+  NotifierFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/api/
+      Handler: notifier.lambda_handler
+      Description: Sends each match notification exactly once
+      LoggingConfig:
+        LogGroup: !Ref NotifierLogGroup
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !GetAtt ItemsTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt MatchesTable.Arn
+            - Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !GetAtt EventsTable.Arn
+            - Effect: Allow
+              Action: dynamodb:UpdateItem
+              Resource: !GetAtt EventsTable.Arn
+            - Effect: Allow
+              Action: ses:SendEmail
+              Resource: '*'
+      Events:
+        NotificationQueueTrigger:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt NotificationQueue.Arn
+            BatchSize: 5
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+  SweeperFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/api/
+      Handler: sweeper.lambda_handler
+      Description: Republishes events that were saved but never published (outbox recovery)
+      LoggingConfig:
+        LogGroup: !Ref SweeperLogGroup
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:Query, dynamodb:UpdateItem]
+              Resource:
+                - !GetAtt EventsTable.Arn
+                - !Sub ${EventsTable.Arn}/index/*
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt EventsQueue.Arn
+      Events:
+        Schedule:
+          Type: Schedule
+          Properties:
+            Schedule: rate(5 minutes)
+
+  # ======================= Monitoring =======================
+  EventsDlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub p42-events-dlq-not-empty-${Stage}
+      AlarmDescription: A failed event is waiting in the events dead-letter queue
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - {Name: QueueName, Value: !GetAtt EventsDlq.QueueName}
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  NotificationDlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub p42-notification-dlq-not-empty-${Stage}
+      AlarmDescription: A failed notification is waiting in the notification dead-letter queue
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - {Name: QueueName, Value: !GetAtt NotificationDlq.QueueName}
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  MatcherErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub p42-matcher-errors-${Stage}
+      AlarmDescription: The matcher function reported errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - {Name: FunctionName, Value: !Ref MatcherFunction}
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub p42-api-5xx-${Stage}
+      AlarmDescription: The API returned server errors
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - {Name: ApiId, Value: !Ref HttpApi}
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub P42-LostFound-${Stage}
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {"type": "metric", "x": 0, "y": 0, "width": 12, "height": 6, "properties": {
+              "title": "Pipeline outcomes (count)", "region": "${AWS::Region}", "view": "timeSeries", "period": 60, "stat": "Sum",
+              "metrics": [
+                ["P42LostFound", "MatchesCreated", "service", "p42-lost-found"],
+                ["P42LostFound", "NotificationsSent", "service", "p42-lost-found"],
+                ["P42LostFound", "DuplicatesPrevented", "service", "p42-lost-found"],
+                ["P42LostFound", "EventFailures", "service", "p42-lost-found"],
+                ["P42LostFound", "NotificationFailures", "service", "p42-lost-found"]
+              ]}},
+            {"type": "metric", "x": 12, "y": 0, "width": 12, "height": 6, "properties": {
+              "title": "Report to processed latency (ms)", "region": "${AWS::Region}", "view": "timeSeries", "period": 60,
+              "metrics": [
+                ["P42LostFound", "EventProcessingLatencyMs", "service", "p42-lost-found", {"stat": "Average"}],
+                ["P42LostFound", "EventProcessingLatencyMs", "service", "p42-lost-found", {"stat": "p95"}]
+              ]}},
+            {"type": "metric", "x": 0, "y": 6, "width": 12, "height": 6, "properties": {
+              "title": "Queue depth (messages waiting)", "region": "${AWS::Region}", "view": "timeSeries", "period": 60, "stat": "Maximum",
+              "metrics": [
+                ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${EventsQueue.QueueName}"],
+                ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${NotificationQueue.QueueName}"],
+                ["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", "${EventsQueue.QueueName}"]
+              ]}},
+            {"type": "metric", "x": 12, "y": 6, "width": 12, "height": 6, "properties": {
+              "title": "Dead-letter queues (messages)", "region": "${AWS::Region}", "view": "timeSeries", "period": 60, "stat": "Maximum",
+              "metrics": [
+                ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${EventsDlq.QueueName}"],
+                ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${NotificationDlq.QueueName}"]
+              ]}},
+            {"type": "metric", "x": 0, "y": 12, "width": 12, "height": 6, "properties": {
+              "title": "API requests and errors", "region": "${AWS::Region}", "view": "timeSeries", "period": 60, "stat": "Sum",
+              "metrics": [
+                ["AWS/ApiGateway", "Count", "ApiId", "${HttpApi}"],
+                ["AWS/ApiGateway", "4xx", "ApiId", "${HttpApi}"],
+                ["AWS/ApiGateway", "5xx", "ApiId", "${HttpApi}"]
+              ]}},
+            {"type": "metric", "x": 12, "y": 12, "width": 12, "height": 6, "properties": {
+              "title": "Lambda concurrency and throttles", "region": "${AWS::Region}", "view": "timeSeries", "period": 60,
+              "metrics": [
+                ["AWS/Lambda", "ConcurrentExecutions", {"stat": "Maximum"}],
+                ["AWS/Lambda", "Throttles", {"stat": "Sum"}],
+                ["AWS/Lambda", "Duration", "FunctionName", "${MatcherFunction}", {"stat": "p95"}]
+              ]}}
+          ]
+        }
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the API
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  ItemsTableName:
+    Value: !Ref ItemsTable
+  EventsTableName:
+    Value: !Ref EventsTable
+  MatchesTableName:
+    Value: !Ref MatchesTable
+  EventsQueueUrl:
+    Value: !Ref EventsQueue
+  EventsDlqUrl:
+    Value: !Ref EventsDlq
+  NotificationQueueUrl:
+    Value: !Ref NotificationQueue
+  NotificationDlqUrl:
+    Value: !Ref NotificationDlq
+  DashboardName:
+    Value: !Ref Dashboard

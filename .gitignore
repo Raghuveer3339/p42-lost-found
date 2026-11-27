@@ -1,0 +1,8 @@
+.aws-sam/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.env
+*.pem
+local_demo_results.json
