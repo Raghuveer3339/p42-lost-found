@@ -1,0 +1,180 @@
+openapi: 3.0.3
+info:
+  title: P42 Event-Driven Lost-and-Found Matching API
+  version: 1.0.0
+  description: |
+    Serverless REST API. Reports are accepted immediately (202) and matched asynchronously.
+    All endpoints except /v1/health need a Cognito JWT in the Authorization header (Bearer <IdToken>).
+    Roles: `user` (report and read own items), `admin` (everything, plus admin endpoints).
+servers:
+  - url: https://{apiId}.execute-api.ap-south-1.amazonaws.com
+    variables:
+      apiId: {default: your-api-id}
+security:
+  - cognitoJwt: []
+paths:
+  /v1/health:
+    get:
+      summary: Health check (public)
+      security: []
+      responses:
+        '200': {description: Service is up}
+  /v1/whoami:
+    get:
+      summary: Identity and groups of the caller
+      responses:
+        '200': {description: Caller identity}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /v1/items/lost:
+    post:
+      summary: Report a lost item (creates ITEM_LOST_REPORTED)
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {$ref: '#/components/requestBodies/ItemReport'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '200': {description: Idempotent replay of an earlier identical request (header Idempotent-Replayed true)}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: Idempotency-Key reused with a different request}
+  /v1/items/found:
+    post:
+      summary: Report a found item (creates ITEM_FOUND_REPORTED)
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {$ref: '#/components/requestBodies/ItemReport'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '200': {description: Idempotent replay}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: Idempotency-Key reused with a different request}
+  /v1/items:
+    get:
+      summary: List the caller's own items, newest first
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+        - {name: nextToken, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Items and optional nextToken}
+        '400': {description: Invalid limit or nextToken}
+  /v1/items/{itemId}:
+    get:
+      summary: Get one item (owner or admin)
+      parameters: [{$ref: '#/components/parameters/ItemId'}]
+      responses:
+        '200': {description: The item}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: Not found}
+  /v1/items/{itemId}/matches:
+    get:
+      summary: Matches of an item with score, breakdown and notification status (owner or admin)
+      parameters: [{$ref: '#/components/parameters/ItemId'}]
+      responses:
+        '200': {description: Matches; the other item is summarised without contact details}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: Not found}
+  /v1/items/{itemId}/events:
+    get:
+      summary: Event history and processing outcome of an item (owner or admin)
+      parameters: [{$ref: '#/components/parameters/ItemId'}]
+      responses:
+        '200': {description: "Events, oldest first"}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: Not found}
+  /v1/items/{itemId}/status:
+    patch:
+      summary: Change status to CLAIMED or CLOSED (creates ITEM_STATUS_CHANGED; cancels pending notifications)
+      parameters: [{$ref: '#/components/parameters/ItemId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [CLAIMED, CLOSED]}
+      responses:
+        '200': {description: Status changed}
+        '400': {description: Invalid status}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: Transition not allowed or concurrent change}
+  /v1/admin/metrics:
+    get:
+      summary: Processing metrics (admin only)
+      description: Events by status, failure rate, duplicates prevented, report-to-processed latency (p50/p95/p99), queue and DLQ depth.
+      responses:
+        '200': {description: Metrics}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /v1/admin/events:
+    get:
+      summary: List events by status (admin only)
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string, default: FAILED, enum: [PENDING_PUBLISH, PUBLISHED, PROCESSING, PROCESSED, FAILED, DEAD_LETTERED, REPLAYED, SKIPPED]}
+      responses:
+        '200': {description: Events}
+        '400': {description: Unknown status}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /v1/admin/events/replay:
+    post:
+      summary: Move dead-lettered events back to the queue (admin only, idempotent)
+      responses:
+        '200': {description: Number of events replayed}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /v1/admin/events/sweep:
+    post:
+      summary: Republish events saved but never published (admin only; also runs every 5 minutes automatically)
+      responses:
+        '200': {description: Number found and republished}
+        '403': {$ref: '#/components/responses/Forbidden'}
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ItemId: {name: itemId, in: path, required: true, schema: {type: string}}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: 1-64 characters (letters, digits, _ or -). Repeating a request with the same key creates nothing new.
+      schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}
+  requestBodies:
+    ItemReport:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [category, title, locationText, eventDate]
+            properties:
+              category: {type: string, enum: [electronics, wallet, bag, keys, documents, clothing, jewellery, books, other]}
+              title: {type: string, minLength: 3, maxLength: 100}
+              description: {type: string, maxLength: 1000}
+              color: {type: string, maxLength: 30}
+              brand: {type: string, maxLength: 50}
+              locationText: {type: string, minLength: 2, maxLength: 200}
+              latitude: {type: number, minimum: -90, maximum: 90, description: Provide together with longitude}
+              longitude: {type: number, minimum: -180, maximum: 180}
+              eventDate: {type: string, format: date, description: "Date lost or found (YYYY-MM-DD, not in the future)"}
+  responses:
+    Accepted:
+      description: Event stored (and published). Matching runs asynchronously.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              itemId: {type: string}
+              eventId: {type: string}
+              eventType: {type: string}
+              eventStatus: {type: string, enum: [PUBLISHED, PENDING_PUBLISH]}
+              idempotentReplay: {type: boolean}
+    ValidationError: {description: Validation failed; body lists each field problem}
+    Unauthorized: {description: Missing or invalid token}
+    Forbidden: {description: Not allowed for this role or not the owner}
