@@ -1,0 +1,182 @@
+{
+    "metrics": {
+        "read_latency_ms": {
+            "avg": 53.05638683375096,
+            "min": 25.5721,
+            "med": 42.9181,
+            "max": 2135.4319,
+            "p(90)": 76.29612,
+            "p(95)": 80.78621
+        },
+        "http_req_duration": {
+            "avg": 62.18105609727932,
+            "min": 25.2902,
+            "med": 43.2451,
+            "max": 2386.6989,
+            "p(90)": 99.84693,
+            "p(95)": 111.71642499999999,
+            "thresholds": {
+                "p(95)<2000": false
+            }
+        },
+        "iteration_duration": {
+            "max": 2640.9465,
+            "p(90)": 101.8298,
+            "p(95)": 116.6489,
+            "avg": 63.974831071148195,
+            "min": 0,
+            "med": 43.9774
+        },
+        "vus_max": {
+            "min": 200,
+            "max": 200,
+            "value": 200
+        },
+        "http_reqs": {
+            "count": 60650,
+            "rate": 201.57279933559374
+        },
+        "http_req_waiting": {
+            "med": 41.96965,
+            "max": 2385.4664,
+            "p(90)": 98.7451,
+            "p(95)": 110.413265,
+            "avg": 60.92428014509514,
+            "min": 24.6716
+        },
+        "iterations": {
+            "count": 60001,
+            "rate": 199.41582082332994
+        },
+        "http_req_duration{expected_response:true}": {
+            "p(90)": 113.02322,
+            "p(95)": 118.95366999999996,
+            "avg": 88.880175050508,
+            "min": 45.587,
+            "med": 88.3389,
+            "max": 2386.6989
+        },
+        "http_req_connecting": {
+            "avg": 0.1456296059356966,
+            "min": 0,
+            "med": 0,
+            "max": 1041.2761,
+            "p(90)": 0,
+            "p(95)": 0
+        },
+        "http_req_receiving": {
+            "max": 169.66,
+            "p(90)": 1.9316099999999998,
+            "p(95)": 2.5747,
+            "avg": 0.690305132728765,
+            "min": 0,
+            "med": 0.3482
+        },
+        "report_latency_ms": {
+            "p(95)": 107.32225,
+            "avg": 64.73804071721793,
+            "min": 25.5496,
+            "med": 43.37220000000001,
+            "max": 2386.6989,
+            "p(90)": 99.93375
+        },
+        "http_req_sending": {
+            "avg": 0.566470819455895,
+            "min": 0,
+            "med": 0.5919,
+            "max": 14.6637,
+            "p(90)": 0.963,
+            "p(95)": 1.1011099999999991
+        },
+        "http_req_failed": {
+            "passes": 33427,
+            "fails": 27223,
+            "thresholds": {
+                "rate<0.01": true
+            },
+            "value": 0.5511459192085738
+        },
+        "checks": {
+            "passes": 27222,
+            "fails": 33427,
+            "value": 0.4488449933222312
+        },
+        "data_received": {
+            "count": 98236664,
+            "rate": 326493.6415477353
+        },
+        "vus": {
+            "max": 31,
+            "value": 15,
+            "min": 9
+        },
+        "data_sent": {
+            "count": 13477996,
+            "rate": 44794.68067854798
+        },
+        "http_req_tls_handshaking": {
+            "p(90)": 0,
+            "p(95)": 0,
+            "avg": 0.1980791475680133,
+            "min": 0,
+            "med": 0,
+            "max": 165.642
+        },
+        "duplicate_resends_replayed": {
+            "count": 341,
+            "rate": 1.133327692884377
+        },
+        "duplicate_resends": {
+            "count": 840,
+            "rate": 2.79177496194392
+        },
+        "http_req_blocked": {
+            "avg": 0.3518689167353663,
+            "min": 0,
+            "med": 0,
+            "max": 1091.7531,
+            "p(90)": 0,
+            "p(95)": 0
+        }
+    },
+    "setup_data": {
+        "run": "1795773691678",
+        "token": "eyJraWQiOiJONzVNOXkwWi9qMGw2RVp3TnZVajY3NHlGSkx1a2VEZnI2QktmQ0VPa3JJPSIsImFsZyI6IlJTMjU2In0.eyJzdWIiOiIwMTIzNWRkYS1jMDYxLTcwYTAtNDFlNC1kYjFiMGU1NGFiODYiLCJjb2duaXRvOmdyb3VwcyI6WyJ1c2VyIiwiYWRtaW4iXSwiZW1haWxfdmVyaWZpZWQiOnRydWUsImFtciI6WyJwd2QiXSwiaXNzIjoiaHR0cHM6Ly9jb2duaXRvLWlkcC5hcC1zb3V0aC0xLmFtYXpvbmF3cy5jb20vYXAtc291dGgtMV9jWEVVTDNxUHMiLCJjb2duaXRvOnVzZXJuYW1lIjoiMDEyMzVkZGEtYzA2MS03MGEwLTQxZTQtZGIxYjBlNTRhYjg2Iiwib3JpZ2luX2p0aSI6ImQwMjZmMDRlLWU1Y2YtNGZiNi05ZTI5LTdkNTVhOTJjMzhlYyIsImF1ZCI6IjNyMmxjdHFmcDRnb3A4azZrcjBzdjIwYWczIiwiYWNyIjoidXJuOmNvZ25pdG86bG9hOjEiLCJldmVudF9pZCI6IjIwYzlmNzQyLWY3NGYtNDkzOS1iZGI4LTViMGQxMmJmYzAxMSIsInRva2VuX3VzZSI6ImlkIiwiYXV0aF90aW1lIjoxNzk1NzczNjkyLCJleHAiOjE3OTU3NzcyOTIsImlhdCI6MTc5NTc3MzY5MiwianRpIjoiODdkMmU1YjQtM2JlYi00ZjQ4LTllZjYtNGM0ZmMxOTg0NGIzIiwiZW1haWwiOiJSYWdodXZlZXIuMTIyNTYxQHN0dS51cGVzLmFjLmluIn0.1HhV0OG-e8gJGCAk5dzKBgv3I4LvSRhUR_pvohWBja52pSs4jJguz9SvwgY7nD6pgm5jOLosAmyhqeWEOPgqVJgkbH0PyUuB10KOAXvJa--36kE0A2K-6MEq_bQFhKQz0sdrcFvVHef0p1rgLF7gmjLtO6tN5OXyCEjzMUavMcBXJsV-MtQkR2IQmcaFijf41dje9NXXS2JYWUR2_UTe1g90M5vCeKyL2Q9bbTKZ6xqhKy37XZbwRDhvU0__I3rPdRn-J8TvdPUyzTvh9JFSNXT0YD6WwjI2hw8rJHp8H61MsD6falrfH9NmoFHRtuAlmk0twT-NzYj8yXHy5Mvsyg"
+    },
+    "root_group": {
+        "checks": {
+            "report accepted (202)": {
+                "name": "report accepted (202)",
+                "path": "::report accepted (202)",
+                "id": "a1c897e09a530b346c3b13826b87d9e5",
+                "passes": 16209,
+                "fails": 19847
+            },
+            "list ok (200)": {
+                "id": "53708eeb39bd268fdc366d53d593de55",
+                "passes": 8007,
+                "fails": 9948,
+                "name": "list ok (200)",
+                "path": "::list ok (200)"
+            },
+            "resend replayed (200)": {
+                "id": "b31521d64f3f198cc35138d35d0fee31",
+                "passes": 341,
+                "fails": 499,
+                "name": "resend replayed (200)",
+                "path": "::resend replayed (200)"
+            },
+            "status change ok (200 or 409)": {
+                "passes": 2665,
+                "fails": 3133,
+                "name": "status change ok (200 or 409)",
+                "path": "::status change ok (200 or 409)",
+                "id": "0e2a849ea38a6de3f9fd67af1ca0c6c6"
+            }
+        },
+        "name": "",
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {}
+    }
+}

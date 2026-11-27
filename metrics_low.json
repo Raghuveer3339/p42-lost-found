@@ -1,0 +1,49 @@
+{
+  "runId": "1795773027",
+  "api": "https://lljokq5es9.execute-api.ap-south-1.amazonaws.com",
+  "results": [],
+  "metrics": {
+    "eventsByStatus": {
+      "PENDING_PUBLISH": 0,
+      "PUBLISHED": 0,
+      "PROCESSING": 0,
+      "PROCESSED": 3326,
+      "FAILED": 0,
+      "DEAD_LETTERED": 0,
+      "REPLAYED": 0,
+      "SKIPPED": 6
+    },
+    "totalEvents": 3332,
+    "failureRatePercent": 0.0,
+    "duplicatesPrevented": 143,
+    "reportToProcessedLatencyMs": {
+      "samples": 200,
+      "p50": 181.0,
+      "p95": 298.0,
+      "p99": 378.0
+    },
+    "queues": {
+      "eventsQueue": {
+        "waiting": 0,
+        "inFlight": 0,
+        "delayed": 0
+      },
+      "eventsDlq": {
+        "waiting": 0,
+        "inFlight": 0,
+        "delayed": 0
+      },
+      "notificationQueue": {
+        "waiting": 0,
+        "inFlight": 0,
+        "delayed": 0
+      },
+      "notificationDlq": {
+        "waiting": 0,
+        "inFlight": 0,
+        "delayed": 0
+      }
+    },
+    "generatedAt": "2026-11-27T09:50:30.444Z"
+  }
+}

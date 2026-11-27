@@ -1,0 +1,220 @@
+{
+  "runId": "1795770128",
+  "api": "https://lljokq5es9.execute-api.ap-south-1.amazonaws.com",
+  "results": [
+    {
+      "check": "health endpoint is public (200)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "request without a token is rejected (401)",
+      "passed": true,
+      "detail": "status 401"
+    },
+    {
+      "check": "invalid report is rejected with field details (400)",
+      "passed": true,
+      "detail": "status 400"
+    },
+    {
+      "check": "report lost item is accepted (202) and event PUBLISHED",
+      "passed": true,
+      "detail": "status 202"
+    },
+    {
+      "check": "same Idempotency-Key returns the original result (200, same IDs)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "same key with a different body is rejected (409)",
+      "passed": true,
+      "detail": "status 409"
+    },
+    {
+      "check": "report found item is accepted (202)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "a match is created and its notification is SENT",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "exactly one match exists for the lost item",
+      "passed": true,
+      "detail": "1 match(es)"
+    },
+    {
+      "check": "match score is at or above the threshold",
+      "passed": true,
+      "detail": "score 0.85"
+    },
+    {
+      "check": "event history shows ITEM_LOST_REPORTED as PROCESSED",
+      "passed": true,
+      "detail": "PROCESSED"
+    },
+    {
+      "check": "event history also contains NOTIFICATION_SENT",
+      "passed": true,
+      "detail": "['ITEM_LOST_REPORTED', 'NOTIFICATION_SENT']"
+    },
+    {
+      "check": "item status became MATCHED",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "first request 202, the other 24 are replays (200)",
+      "passed": true,
+      "detail": "202 x1, 200 x24"
+    },
+    {
+      "check": "all 25 requests point to ONE item",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "one match with notification SENT",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "exactly one match, no duplicates",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "duplicatesPrevented counter increased by at least 24",
+      "passed": true,
+      "detail": "before 4, after 28"
+    },
+    {
+      "check": "no match yet (the lost report does not exist)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "match is created when the second report arrives, notification SENT",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "the found item sees the same match",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "event was saved but NOT published (PENDING_PUBLISH)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "event history confirms PENDING_PUBLISH",
+      "passed": true,
+      "detail": "PENDING_PUBLISH"
+    },
+    {
+      "check": "the stuck event was republished and PROCESSED (nothing lost)",
+      "passed": true,
+      "detail": "PROCESSED"
+    },
+    {
+      "check": "notification is eventually SENT",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "it took 3 attempts (2 failures, 1 success)",
+      "passed": true,
+      "detail": "notifyAttempts=3"
+    },
+    {
+      "check": "exactly one NOTIFICATION_SENT event (no duplicate email)",
+      "passed": true,
+      "detail": "1 event(s)"
+    },
+    {
+      "check": "healthy events are processed and notified while the poison event fails",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "poison event is not processed (status FAILED)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "poison event is DEAD_LETTERED after 3 attempts",
+      "passed": true,
+      "detail": "injected failure on attempt 3"
+    },
+    {
+      "check": "admin can see it in GET /v1/admin/events?status=DEAD_LETTERED",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "the message is in the events dead-letter queue",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "admin replay moves it back to the queue",
+      "passed": true,
+      "detail": "{'replayed': 1}"
+    },
+    {
+      "check": "after replay the event reaches PROCESSED",
+      "passed": true,
+      "detail": "PROCESSED"
+    }
+  ],
+  "metrics": {
+    "eventsByStatus": {
+      "PENDING_PUBLISH": 0,
+      "PUBLISHED": 0,
+      "PROCESSING": 0,
+      "PROCESSED": 17,
+      "FAILED": 0,
+      "DEAD_LETTERED": 0,
+      "REPLAYED": 0,
+      "SKIPPED": 0
+    },
+    "totalEvents": 17,
+    "failureRatePercent": 0.0,
+    "duplicatesPrevented": 29,
+    "reportToProcessedLatencyMs": {
+      "samples": 17,
+      "p50": 132.0,
+      "p95": 67155.0,
+      "p99": 187077.0
+    },
+    "queues": {
+      "eventsQueue": {
+        "waiting": 0,
+        "inFlight": 0,
+        "delayed": 0
+      },
+      "eventsDlq": {
+        "waiting": 1,
+        "inFlight": 0,
+        "delayed": 0
+      },
+      "notificationQueue": {
+        "waiting": 0,
+        "inFlight": 0,
+        "delayed": 0
+      },
+      "notificationDlq": {
+        "waiting": 0,
+        "inFlight": 0,
+        "delayed": 0
+      }
+    },
+    "generatedAt": "2026-11-27T09:05:20.660Z"
+  }
+}
